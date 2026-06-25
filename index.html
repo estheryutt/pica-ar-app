@@ -1,0 +1,609 @@
+﻿<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#7fcfea">
+  <title>皮卡 AR 實境互動 App</title>
+  <style>
+    :root {
+      --sky: #7fcfea;
+      --sky-deep: #4aa9d1;
+      --cream: #fff6df;
+      --ink: #24323a;
+      --heart: #f05b45;
+      --panel: rgba(255, 252, 244, .84);
+      --shadow-alpha: .26;
+      --tilt-x: 0px;
+      --tilt-y: 0px;
+      --scale: 1;
+      font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: #172126;
+      color: var(--cream);
+    }
+
+    body {
+      display: grid;
+      place-items: center;
+    }
+
+    .phone {
+      position: relative;
+      width: min(100vw, 480px);
+      height: 100dvh;
+      min-height: 640px;
+      overflow: hidden;
+      background: linear-gradient(160deg, #3a98bd, #ffe7bd);
+      isolation: isolate;
+      touch-action: none;
+    }
+
+    video, .camera-fallback {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+      background: radial-gradient(circle at 30% 10%, #bfefff, transparent 34%), linear-gradient(160deg, #80d1e7, #ffd995 68%, #6cb677);
+    }
+
+    .camera-fallback {
+      display: grid;
+      place-items: center;
+      padding: 32px;
+      text-align: center;
+      color: #21404a;
+      font-size: 20px;
+      font-weight: 800;
+    }
+
+    .glass {
+      position: absolute;
+      inset: 0;
+      background:
+        linear-gradient(to bottom, rgba(0,0,0,.22), transparent 24%, transparent 67%, rgba(0,0,0,.36)),
+        radial-gradient(circle at 50% 74%, rgba(255, 245, 210, .24), transparent 30%);
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .topbar {
+      position: absolute;
+      z-index: 6;
+      top: max(14px, env(safe-area-inset-top));
+      left: 14px;
+      right: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .brand, .status {
+      border: 1px solid rgba(255,255,255,.42);
+      background: rgba(20, 40, 46, .46);
+      backdrop-filter: blur(14px);
+      border-radius: 999px;
+      padding: 9px 13px;
+      font-weight: 900;
+      line-height: 1;
+      box-shadow: 0 10px 28px rgba(0,0,0,.18);
+    }
+
+    .brand { font-size: 16px; }
+    .status { font-size: 13px; color: #dbfff6; }
+
+    .ar-zone {
+      position: absolute;
+      inset: 0;
+      z-index: 4;
+      pointer-events: none;
+    }
+
+    .plane {
+      position: absolute;
+      left: 50%;
+      top: 70%;
+      width: 64vw;
+      max-width: 310px;
+      aspect-ratio: 1;
+      border: 2px solid rgba(120, 255, 212, .7);
+      border-radius: 50%;
+      transform: translate(-50%, -50%) rotateX(68deg);
+      box-shadow: 0 0 28px rgba(120, 255, 212, .42), inset 0 0 22px rgba(120, 255, 212, .22);
+      animation: scan 2.4s linear infinite;
+    }
+
+    .plane::before, .plane::after {
+      content: "";
+      position: absolute;
+      inset: 20%;
+      border: 1px dashed rgba(255,255,255,.62);
+      border-radius: 50%;
+    }
+
+    .plane::after { inset: 39%; }
+
+    .pica-wrap {
+      position: absolute;
+      left: 50%;
+      top: 58%;
+      width: 180px;
+      height: 220px;
+      transform: translate(calc(-50% + var(--tilt-x)), calc(-50% + var(--tilt-y))) scale(var(--scale));
+      transform-origin: 50% 86%;
+      pointer-events: auto;
+      cursor: grab;
+      filter: drop-shadow(0 18px 20px rgba(0, 0, 0, var(--shadow-alpha)));
+      animation: breathe 2.8s ease-in-out infinite;
+      will-change: transform;
+    }
+
+    .pica-wrap.dragging { cursor: grabbing; animation-play-state: paused; }
+    .pica-wrap.hop { animation: hop .62s cubic-bezier(.2,.9,.2,1); }
+    .pica-wrap.wave .wing.right { animation: wave .58s ease-in-out 2; }
+    .pica-wrap.spin { animation: spin .8s ease; }
+
+    .shadow {
+      position: absolute;
+      left: 50%;
+      top: 86%;
+      width: 122px;
+      height: 24px;
+      background: radial-gradient(ellipse, rgba(0,0,0,var(--shadow-alpha)), transparent 72%);
+      transform: translate(-50%, -50%) scaleX(1.25);
+      pointer-events: none;
+    }
+
+    .pica {
+      position: absolute;
+      left: 50%;
+      top: 42%;
+      width: 126px;
+      height: 154px;
+      transform: translate(-50%, -50%);
+    }
+
+    .body {
+      position: absolute;
+      inset: 12px 11px 8px 9px;
+      background: linear-gradient(145deg, #a7e6f6 0%, #79cde5 56%, #60bad9 100%);
+      border: 5px solid #161f24;
+      border-radius: 52% 48% 49% 51% / 50% 47% 56% 50%;
+      box-shadow: inset -10px -12px 0 rgba(54, 146, 176, .28), inset 8px 8px 0 rgba(255,255,255,.35);
+    }
+
+    .tuft {
+      position: absolute;
+      top: -1px;
+      left: 64px;
+      width: 38px;
+      height: 34px;
+      border-left: 5px solid #161f24;
+      border-top: 5px solid #161f24;
+      border-radius: 72% 0 0 0;
+      transform: rotate(28deg);
+    }
+
+    .tuft::before {
+      content: "";
+      position: absolute;
+      top: 7px;
+      left: 12px;
+      width: 30px;
+      height: 24px;
+      border-left: 5px solid #161f24;
+      border-top: 5px solid #161f24;
+      border-radius: 72% 0 0 0;
+      transform: rotate(22deg);
+    }
+
+    .belly {
+      position: absolute;
+      left: 20px;
+      right: 18px;
+      bottom: 8px;
+      height: 62px;
+      background: linear-gradient(#fff9e7, #ffeeb9);
+      border: 4px solid #161f24;
+      border-top: 0;
+      border-radius: 12px 12px 50% 50%;
+      clip-path: polygon(0 18%, 12% 29%, 23% 15%, 36% 30%, 48% 13%, 61% 30%, 73% 16%, 86% 30%, 100% 17%, 100% 100%, 0 100%);
+    }
+
+    .eye {
+      position: absolute;
+      top: 46px;
+      width: 10px;
+      height: 21px;
+      background: #11191d;
+      border-radius: 999px;
+    }
+
+    .eye.left { left: 38px; }
+    .eye.right { right: 36px; }
+
+    .beak {
+      position: absolute;
+      left: 57px;
+      top: 60px;
+      width: 18px;
+      height: 17px;
+      background: var(--heart);
+      transform: rotate(45deg);
+      border-radius: 4px 10px 12px 10px;
+    }
+
+    .beak::before, .beak::after {
+      content: "";
+      position: absolute;
+      width: 14px;
+      height: 14px;
+      background: var(--heart);
+      border-radius: 50%;
+    }
+
+    .beak::before { left: -7px; top: 0; }
+    .beak::after { left: 0; top: -7px; }
+
+    .wing {
+      position: absolute;
+      top: 78px;
+      width: 34px;
+      height: 61px;
+      background: linear-gradient(145deg, #8fd9ee, #66bddb);
+      border: 5px solid #161f24;
+      border-radius: 42% 58% 52% 48% / 44% 52% 48% 55%;
+      transform-origin: 50% 12%;
+    }
+
+    .wing.left { left: -6px; transform: rotate(18deg); }
+    .wing.right { right: -4px; transform: rotate(-28deg); }
+
+    .stripe {
+      position: absolute;
+      right: 16px;
+      bottom: 40px;
+      width: 31px;
+      height: 13px;
+      background: #ffd653;
+      border: 4px solid #161f24;
+      border-left: 0;
+      border-radius: 0 999px 999px 0;
+      transform: rotate(74deg);
+    }
+
+    .foot {
+      position: absolute;
+      bottom: -7px;
+      width: 27px;
+      height: 20px;
+      border-bottom: 5px solid #161f24;
+      border-left: 4px solid #161f24;
+      border-radius: 0 0 0 12px;
+    }
+
+    .foot.left { left: 43px; transform: rotate(7deg); }
+    .foot.right { right: 38px; transform: scaleX(-1) rotate(7deg); }
+
+    .bubble {
+      position: absolute;
+      left: 50%;
+      top: -4px;
+      min-width: 170px;
+      max-width: 210px;
+      transform: translate(-50%, -100%);
+      padding: 11px 14px;
+      background: var(--panel);
+      color: #223036;
+      border: 2px solid rgba(255,255,255,.8);
+      border-radius: 18px 18px 18px 4px;
+      font-size: 15px;
+      font-weight: 900;
+      text-align: center;
+      box-shadow: 0 12px 28px rgba(0,0,0,.16);
+      backdrop-filter: blur(8px);
+    }
+
+    .controls {
+      position: absolute;
+      z-index: 7;
+      left: 14px;
+      right: 14px;
+      bottom: max(16px, env(safe-area-inset-bottom));
+      display: grid;
+      gap: 10px;
+    }
+
+    .dock {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      padding: 8px;
+      border: 1px solid rgba(255,255,255,.35);
+      background: rgba(20, 35, 40, .46);
+      border-radius: 24px;
+      backdrop-filter: blur(16px);
+      box-shadow: 0 12px 34px rgba(0,0,0,.22);
+    }
+
+    button {
+      appearance: none;
+      border: 0;
+      border-radius: 18px;
+      min-height: 52px;
+      padding: 8px 10px;
+      color: #18313b;
+      background: linear-gradient(180deg, #fff8e8, #ffd98c);
+      font-size: 15px;
+      font-weight: 1000;
+      box-shadow: inset 0 -2px 0 rgba(116,67,16,.15), 0 8px 18px rgba(0,0,0,.18);
+    }
+
+    button:active { transform: translateY(1px); }
+
+    .primary {
+      min-height: 58px;
+      border-radius: 22px;
+      background: linear-gradient(180deg, #ff715f, #ed4d37);
+      color: #fff;
+      font-size: 18px;
+      letter-spacing: 0;
+    }
+
+    .hint {
+      margin: 0;
+      padding: 10px 13px;
+      color: rgba(255,255,255,.94);
+      background: rgba(0,0,0,.28);
+      border-radius: 16px;
+      font-size: 13px;
+      font-weight: 800;
+      text-align: center;
+      backdrop-filter: blur(8px);
+    }
+
+    canvas { display: none; }
+
+    @keyframes breathe {
+      0%, 100% { translate: 0 0; }
+      50% { translate: 0 -8px; }
+    }
+
+    @keyframes hop {
+      0%, 100% { transform: translate(calc(-50% + var(--tilt-x)), calc(-50% + var(--tilt-y))) scale(var(--scale)); }
+      42% { transform: translate(calc(-50% + var(--tilt-x)), calc(-76% + var(--tilt-y))) scale(calc(var(--scale) * 1.03)); }
+      70% { transform: translate(calc(-50% + var(--tilt-x)), calc(-48% + var(--tilt-y))) scale(calc(var(--scale) * .98)); }
+    }
+
+    @keyframes wave {
+      0%, 100% { transform: rotate(-28deg); }
+      50% { transform: rotate(-74deg) translateY(-4px); }
+    }
+
+    @keyframes spin {
+      0% { rotate: 0deg; }
+      100% { rotate: 360deg; }
+    }
+
+    @keyframes scan {
+      0% { opacity: .42; scale: .92; }
+      50% { opacity: .9; scale: 1.03; }
+      100% { opacity: .42; scale: .92; }
+    }
+
+    @media (max-width: 360px) {
+      .pica-wrap { width: 156px; height: 196px; }
+      .pica { scale: .88; }
+      .dock { grid-template-columns: repeat(2, 1fr); }
+      button { min-height: 46px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="phone" id="app" aria-label="皮卡 AR 實境互動 App">
+    <video id="camera" autoplay muted playsinline></video>
+    <div class="camera-fallback" id="fallback">按下方按鈕開啟相機，讓皮卡出現在你的實景裡</div>
+    <div class="glass"></div>
+
+    <header class="topbar">
+      <div class="brand">PICA AR</div>
+      <div class="status" id="status">待機</div>
+    </header>
+
+    <section class="ar-zone" aria-hidden="true">
+      <div class="plane"></div>
+      <div class="pica-wrap" id="pica">
+        <div class="bubble" id="bubble">帶我去探索校園！</div>
+        <div class="shadow"></div>
+        <div class="pica">
+          <div class="wing left"></div>
+          <div class="wing right"></div>
+          <div class="body">
+            <div class="tuft"></div>
+            <div class="eye left"></div>
+            <div class="eye right"></div>
+            <div class="beak"></div>
+            <div class="belly"></div>
+            <div class="stripe"></div>
+            <div class="foot left"></div>
+            <div class="foot right"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="controls">
+      <p class="hint" id="hint">可拖曳皮卡、雙指縮放；點皮卡會和實景互動。</p>
+      <button class="primary" id="startBtn">開啟相機</button>
+      <div class="dock">
+        <button id="hopBtn">跳一下</button>
+        <button id="waveBtn">打招呼</button>
+        <button id="scanBtn">掃描景色</button>
+        <button id="photoBtn">拍照感</button>
+      </div>
+    </section>
+    <canvas id="sampler" width="32" height="32"></canvas>
+  </main>
+
+  <script>
+    const app = document.getElementById('app');
+    const video = document.getElementById('camera');
+    const fallback = document.getElementById('fallback');
+    const statusText = document.getElementById('status');
+    const hint = document.getElementById('hint');
+    const pica = document.getElementById('pica');
+    const bubble = document.getElementById('bubble');
+    const sampler = document.getElementById('sampler');
+    const ctx = sampler.getContext('2d', { willReadFrequently: true });
+
+    const lines = [
+      '這裡很適合國際交流！',
+      '我找到新的校園景點了！',
+      '一起向大邱朋友打招呼！',
+      '背景好漂亮，來合照吧！',
+      '皮卡正在偵測實境平面。'
+    ];
+
+    let scale = 1;
+    let dragging = false;
+    let activePointers = new Map();
+    let startDistance = 0;
+    let startScale = 1;
+
+    async function startCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false
+        });
+        video.srcObject = stream;
+        fallback.style.display = 'none';
+        statusText.textContent = 'AR 已啟動';
+        hint.textContent = '拖曳、雙指縮放或點皮卡，讓它和眼前景色互動。';
+        setBubble('皮卡已進入實境！');
+        startSampling();
+      } catch (error) {
+        statusText.textContent = '相機未開啟';
+        setBubble('請允許相機權限');
+        hint.textContent = '若手機無法開啟相機，請用 HTTPS 或 localhost 開啟此 App。';
+      }
+    }
+
+    function setBubble(text) {
+      bubble.textContent = text;
+    }
+
+    function animate(className, text) {
+      pica.classList.remove('hop', 'wave', 'spin');
+      void pica.offsetWidth;
+      pica.classList.add(className);
+      setBubble(text);
+      window.setTimeout(() => pica.classList.remove(className), 900);
+    }
+
+    function randomLine() {
+      return lines[Math.floor(Math.random() * lines.length)];
+    }
+
+    function pointerDistance() {
+      const points = [...activePointers.values()];
+      if (points.length < 2) return 0;
+      return Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+    }
+
+    pica.addEventListener('pointerdown', (event) => {
+      pica.setPointerCapture(event.pointerId);
+      activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      dragging = activePointers.size === 1;
+      pica.classList.add('dragging');
+      if (activePointers.size === 2) {
+        startDistance = pointerDistance();
+        startScale = scale;
+      }
+    });
+
+    pica.addEventListener('pointermove', (event) => {
+      if (!activePointers.has(event.pointerId)) return;
+      const previous = activePointers.get(event.pointerId);
+      activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
+      if (activePointers.size >= 2) {
+        const nextDistance = pointerDistance();
+        if (startDistance) {
+          scale = Math.min(1.7, Math.max(.7, startScale * (nextDistance / startDistance)));
+          app.style.setProperty('--scale', scale.toFixed(2));
+        }
+        return;
+      }
+
+      if (dragging) {
+        const dx = event.clientX - previous.x;
+        const dy = event.clientY - previous.y;
+        const rect = pica.getBoundingClientRect();
+        const appRect = app.getBoundingClientRect();
+        const left = Math.min(appRect.width - 56, Math.max(56, rect.left - appRect.left + rect.width / 2 + dx));
+        const top = Math.min(appRect.height - 130, Math.max(150, rect.top - appRect.top + rect.height / 2 + dy));
+        pica.style.left = `${left}px`;
+        pica.style.top = `${top}px`;
+      }
+    });
+
+    pica.addEventListener('pointerup', (event) => {
+      activePointers.delete(event.pointerId);
+      dragging = false;
+      pica.classList.remove('dragging');
+      if (activePointers.size === 0) animate('wave', randomLine());
+    });
+
+    pica.addEventListener('pointercancel', (event) => {
+      activePointers.delete(event.pointerId);
+      pica.classList.remove('dragging');
+    });
+
+    window.addEventListener('deviceorientation', (event) => {
+      if (event.gamma == null || event.beta == null) return;
+      const x = Math.max(-12, Math.min(12, event.gamma * .45));
+      const y = Math.max(-10, Math.min(10, (event.beta - 45) * .12));
+      app.style.setProperty('--tilt-x', `${x}px`);
+      app.style.setProperty('--tilt-y', `${y}px`);
+    }, { passive: true });
+
+    function startSampling() {
+      window.setInterval(() => {
+        if (!video.videoWidth) return;
+        ctx.drawImage(video, 0, 0, 32, 32);
+        const data = ctx.getImageData(14, 18, 4, 4).data;
+        let total = 0;
+        for (let i = 0; i < data.length; i += 4) total += (data[i] + data[i + 1] + data[i + 2]) / 3;
+        const light = total / (data.length / 4) / 255;
+        const shadow = Math.max(.16, Math.min(.42, .5 - light * .22));
+        app.style.setProperty('--shadow-alpha', shadow.toFixed(2));
+        statusText.textContent = light > .58 ? '明亮場景' : '室內場景';
+      }, 900);
+    }
+
+    document.getElementById('startBtn').addEventListener('click', startCamera);
+    document.getElementById('hopBtn').addEventListener('click', () => animate('hop', '我跳進實境了！'));
+    document.getElementById('waveBtn').addEventListener('click', () => animate('wave', '안녕하세요！你好！'));
+    document.getElementById('scanBtn').addEventListener('click', () => animate('spin', '正在掃描附近景點...'));
+    document.getElementById('photoBtn').addEventListener('click', () => {
+      animate('wave', '合照完成！');
+      app.animate([
+        { filter: 'brightness(1)' },
+        { filter: 'brightness(1.65)' },
+        { filter: 'brightness(1)' }
+      ], { duration: 260, easing: 'ease-out' });
+    });
+  </script>
+</body>
+</html>
